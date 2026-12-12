@@ -1,0 +1,6 @@
+{
+  "name": "JEE Streak — Habit Tracker for JEE Main & WBJEE Aspirants",
+  "description": "A gamified habit, exam countdown, and study tracker built for JEE Main 2027 and WBJEE 2027 aspirants, with offline PWA support, analytics, study timers, and AI-powered tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
