@@ -7,6 +7,8 @@ import {
   getPrimaryUpcomingExam,
   getStudySundaysLeft,
   getWeekGroupsForMonth,
+  isDateCheckable,
+  isFutureDateKey,
   isLeapYear,
 } from './dateUtils';
 import { EXAMS_CONFIG, getResolvedExams } from '../data/exams';
@@ -71,4 +73,14 @@ test('WBJEE override updates status to confirmed and target date cleanly', () =>
   const wbjee = resolved.find((e) => e.id === 'wbjee-2027');
   assert.equal(wbjee?.status, 'confirmed');
   assert.equal(wbjee?.targetIsoIst, '2027-05-16T00:00:00+05:30');
+});
+
+test('tomorrow and future dates are locked while today and past dates remain checkable', () => {
+  const today = '2026-12-12';
+  assert.equal(isFutureDateKey('2026-12-11', today), false);
+  assert.equal(isFutureDateKey('2026-12-12', today), false);
+  assert.equal(isFutureDateKey('2026-12-13', today), true);
+  assert.equal(isFutureDateKey('2027-01-01', today), true);
+  assert.equal(isDateCheckable('2026-12-12', today), true);
+  assert.equal(isDateCheckable('2026-12-13', today), false);
 });

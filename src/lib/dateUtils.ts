@@ -76,6 +76,18 @@ export function getDayOfWeekForDateKey(dateKey: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
+/**
+ * Returns true if dateKey (YYYY-MM-DD) is strictly after todayKey (tomorrow or later).
+ * Tomorrow and future dates are locked so habits can only be checked for today or past days.
+ */
+export function isFutureDateKey(dateKey: string, todayKey: string): boolean {
+  return dateKey > todayKey;
+}
+
+export function isDateCheckable(dateKey: string, todayKey: string): boolean {
+  return !isFutureDateKey(dateKey, todayKey);
+}
+
 export interface CountdownParts {
   isPast: boolean;
   days: number;

@@ -25,7 +25,10 @@ import { ExamsPage } from './pages/ExamsPage';
 import { InsightsPage } from './pages/InsightsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { OnboardingModal } from './components/OnboardingModal';
+import { MorningPlanModal } from './components/MorningPlanModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { getISTParts } from './lib/dateUtils';
+import { getUnfinishedTasksFromYesterday, shouldPromptDailyPlan } from './lib/dailyPlan';
 
 export default function App() {
   const {
@@ -36,6 +39,14 @@ export default function App() {
     updateProfile,
     toggleHabitOnDate,
     updateWellness,
+    clearDayLogsForDate,
+    clearDayLogsForMonth,
+    clearAllDayLogs,
+    saveDailyPlan,
+    dismissDailyPlanPrompt,
+    toggleDailyPlanTask,
+    addDailyPlanTask,
+    deleteDailyPlanTask,
     applyStreakFreeze,
     addHabit,
     updateHabit,
@@ -66,12 +77,34 @@ export default function App() {
   const { nowMs } = useISTClock();
   const [page, setPage] = useState<NavPage>('dashboard');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [manualPlanModalOpen, setManualPlanModalOpen] = useState(false);
 
+  const ist = getISTParts(nowMs);
+  const todayKey = ist.dateKey;
   const lang = state.profile.language;
   const exams = useMemo(
     () => getResolvedExams(state.examOverrides),
     [state.examOverrides]
   );
+
+  const autoPromptDailyPlan = useMemo(
+    () =>
+      shouldPromptDailyPlan({
+        onboardingComplete: state.profile.onboardingComplete,
+        todayKey,
+        lastDailyPlanPromptDate: state.lastDailyPlanPromptDate,
+        todayLog: state.dayLogs[todayKey],
+      }),
+    [state.profile.onboardingComplete, todayKey, state.lastDailyPlanPromptDate, state.dayLogs]
+  );
+
+  const yesterdayUnfinished = useMemo(
+    () => getUnfinishedTasksFromYesterday(state.dayLogs, todayKey),
+    [state.dayLogs, todayKey]
+  );
+
+  const showMorningPlanModal =
+    state.profile.onboardingComplete && (autoPromptDailyPlan || manualPlanModalOpen);
 
   const navItems: Array<{ id: NavPage; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'dashboard', label: t(lang, 'navDashboard'), icon: LayoutDashboard },
@@ -176,7 +209,7 @@ export default function App() {
               {lang === 'en' ? 'বাংলা' : 'English'}
             </button>
           </div>
-          <PWAInstallButton label={t(lang, 'installApp')} compact />
+          <PWAInstallButton label={t(lang, 'offlineOneClick')} compact />
         </div>
       </aside>
 
@@ -243,9 +276,14 @@ export default function App() {
             exams={exams}
             nowMs={nowMs}
             onToggleHabit={toggleHabitOnDate}
+            onClearToday={clearDayLogsForDate}
             onApplyStreakFreeze={applyStreakFreeze}
             onSaveExamDate={setExamDateOverride}
             onResetExamDate={clearExamDateOverride}
+            onOpenMorningPlan={() => setManualPlanModalOpen(true)}
+            onToggleDailyPlanTask={toggleDailyPlanTask}
+            onAddDailyPlanTask={addDailyPlanTask}
+            onDeleteDailyPlanTask={deleteDailyPlanTask}
             onNavigate={setPage}
           />
         )}
@@ -256,6 +294,9 @@ export default function App() {
             nowMs={nowMs}
             onToggleHabit={toggleHabitOnDate}
             onUpdateWellness={updateWellness}
+            onClearToday={clearDayLogsForDate}
+            onClearMonth={clearDayLogsForMonth}
+            onClearAllLogs={clearAllDayLogs}
             onAddHabit={addHabit}
             onUpdateHabit={updateHabit}
             onDeleteHabit={deleteHabit}
@@ -407,6 +448,30 @@ export default function App() {
       {/* First-Run 3-Step Onboarding */}
       {!state.profile.onboardingComplete && (
         <OnboardingModal onComplete={completeOnboarding} />
+      )}
+
+      {/* Automatic Fresh-Day / Morning Check-In ("What is your today's plan?") */}
+      {showMorningPlanModal && (
+        <MorningPlanModal
+          key={`${todayKey}-${manualPlanModalOpen ? 'edit' : 'auto'}`}
+          studentName={state.profile.name}
+          todayKey={todayKey}
+          istHour={ist.hour}
+          lang={lang}
+          existingPlan={state.dayLogs[todayKey]?.dailyPlan}
+          yesterdayUnfinished={yesterdayUnfinished}
+          isEditMode={manualPlanModalOpen && !autoPromptDailyPlan}
+          onSave={(payload) => {
+            saveDailyPlan(todayKey, payload);
+            setManualPlanModalOpen(false);
+          }}
+          onDismiss={() => {
+            if (autoPromptDailyPlan) {
+              dismissDailyPlanPrompt(todayKey);
+            }
+            setManualPlanModalOpen(false);
+          }}
+        />
       )}
 
       <OfflineIndicator />

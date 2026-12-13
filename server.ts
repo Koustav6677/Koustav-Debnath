@@ -11,7 +11,10 @@ import type { RoomMember, RoomMessage, SharedPomodoroState, StudyRoomState } fro
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
-const isProd = process.env.NODE_ENV === 'production';
+const distDir = path.resolve(__dirname, 'dist');
+const hasDistBuild = fs.existsSync(path.join(distDir, 'index.html'));
+const isDev = process.env.NODE_ENV === 'development';
+const isProd = !isDev && (process.env.NODE_ENV === 'production' || hasDistBuild);
 
 // ---------------------------------------------------------------------------
 // Gemini Server-Side Clients (Never expose GEMINI_API_KEY to browser)
@@ -175,11 +178,18 @@ setInterval(() => {
 // ---------------------------------------------------------------------------
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '25mb' }));
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, time: new Date().toISOString() });
-  });
+  const healthHandler = (_req: express.Request, res: express.Response) => {
+    res.json({
+      ok: true,
+      mode: isProd ? 'production' : 'development',
+      time: new Date().toISOString(),
+    });
+  };
+  app.get('/api/health', healthHandler);
+  app.get('/healthz', healthHandler);
 
   // --- Virtual Study Rooms REST listing & creation ---
   app.get('/api/rooms', (_req, res) => {
@@ -564,6 +574,11 @@ Recent mocks: ${JSON.stringify(mockSummary)}`,
     }
   });
 
+  // Return JSON 404 for unmatched /api/* routes instead of SPA HTML
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   // --- Frontend Serving (Vite dev middleware or static dist/) ---
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -573,11 +588,23 @@ Recent mocks: ${JSON.stringify(mockSummary)}`,
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (base === 'sw.js' || base === 'manifest.webmanifest' || base === 'index.html') {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(indexFile);
       } else {
         res.status(404).send('Build output not found. Run npm run build.');
@@ -585,9 +612,18 @@ Recent mocks: ${JSON.stringify(mockSummary)}`,
     });
   }
 
-  // --- HTTP + WebSocket Server on Port 3000 ---
+  // --- HTTP + WebSocket Server ---
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws/rooms' });
+
+  // Cloud Run WebSocket keepalive ping (prevents 60s idle proxy disconnects)
+  const wsPingInterval = setInterval(() => {
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.ping();
+      }
+    }
+  }, 25_000);
 
   wss.on('connection', (ws) => {
     let activeRoom: InternalRoom | null = null;
@@ -748,8 +784,20 @@ Recent mocks: ${JSON.stringify(mockSummary)}`,
   });
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`JEE Streak server running on http://localhost:${PORT}`);
+    console.log(
+      `JEE Streak server running in ${isProd ? 'production' : 'development'} mode on http://0.0.0.0:${PORT}`
+    );
   });
+
+  // Graceful shutdown for Google Cloud Run container lifecycle
+  const shutdown = () => {
+    clearInterval(wsPingInterval);
+    wss.close();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 startServer().catch((err) => {

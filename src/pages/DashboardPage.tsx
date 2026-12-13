@@ -1,17 +1,22 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
   Check,
   Clock,
+  Edit3,
+  Eraser,
   Flame,
+  Plus,
   Quote,
   Snowflake,
   Sparkles,
+  Sunrise,
   Target,
+  Trash2,
   TrendingUp,
 } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
-import { AppState, Exam, NavPage } from '../types';
+import { AppState, DailyPlanCategory, Exam, NavPage } from '../types';
 import { ExamCountdownStrip } from '../components/ExamCountdownStrip';
 import { ProgressRing } from '../components/ProgressRing';
 import {
@@ -22,6 +27,7 @@ import {
   getLevelInfo,
 } from '../lib/gamification';
 import { addDaysToDateKey, getISTParts } from '../lib/dateUtils';
+import { getDailyPlanProgress } from '../lib/dailyPlan';
 import { MOTIVATIONAL_QUOTES } from '../data/defaults';
 import { t } from '../data/i18n';
 
@@ -30,9 +36,17 @@ interface DashboardPageProps {
   exams: Exam[];
   nowMs: number;
   onToggleHabit: (habitId: string, dateKey: string) => void;
+  onClearToday: (dateKey: string) => void;
   onApplyStreakFreeze: (dateKey: string) => boolean;
   onSaveExamDate: (examId: string, dateIso: string) => void;
   onResetExamDate: (examId: string) => void;
+  onOpenMorningPlan: () => void;
+  onToggleDailyPlanTask: (dateKey: string, taskId: string) => void;
+  onAddDailyPlanTask: (
+    dateKey: string,
+    task: { text: string; category: DailyPlanCategory; timeSlot?: string }
+  ) => void;
+  onDeleteDailyPlanTask: (dateKey: string, taskId: string) => void;
   onNavigate: (page: NavPage) => void;
 }
 
@@ -41,14 +55,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   exams,
   nowMs,
   onToggleHabit,
+  onClearToday,
   onApplyStreakFreeze,
   onSaveExamDate,
   onResetExamDate,
+  onOpenMorningPlan,
+  onToggleDailyPlanTask,
+  onAddDailyPlanTask,
+  onDeleteDailyPlanTask,
   onNavigate,
 }) => {
   const lang = state.profile.language;
   const ist = getISTParts(nowMs);
   const todayKey = ist.dateKey;
+  const [confirmClearToday, setConfirmClearToday] = useState(false);
+  const [quickTaskText, setQuickTaskText] = useState('');
+  const [quickTaskCategory, setQuickTaskCategory] = useState<DailyPlanCategory>('Physics');
 
   const activeHabits = useMemo(
     () => state.habits.filter((h) => !h.archived).sort((a, b) => a.order - b.order),
@@ -156,15 +178,214 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         onOpenExamsPage={() => onNavigate('exams')}
       />
 
+      {/* 1B. Today's Morning Plan & Routine */}
+      {(() => {
+        const plan = todayLog?.dailyPlan;
+        const planStats = getDailyPlanProgress(plan);
+        const hasPlan =
+          Boolean(plan?.focusGoal?.trim()) ||
+          (plan?.tasks.length ?? 0) > 0 ||
+          Boolean(plan?.routineNote?.trim());
+
+        const handleQuickAdd = (e: React.FormEvent) => {
+          e.preventDefault();
+          if (!quickTaskText.trim()) return;
+          onAddDailyPlanTask(todayKey, {
+            text: quickTaskText.trim(),
+            category: quickTaskCategory,
+          });
+          setQuickTaskText('');
+        };
+
+        return (
+          <section
+            aria-label={t(lang, 'todayPlanTitle')}
+            className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111930]"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300">
+                  <Sunrise className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                    {t(lang, 'todayPlanTitle')}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    {hasPlan && planStats.total > 0 ? (
+                      <>
+                        <span className="font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                          {planStats.done}/{planStats.total}
+                        </span>{' '}
+                        routine tasks done ({planStats.pct}%)
+                      </>
+                    ) : (
+                      t(lang, 'whatsYourPlanToday')
+                    )}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenMorningPlan}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-teal-400/30 dark:bg-teal-950/35 dark:text-teal-300 dark:hover:bg-teal-950/60 whitespace-nowrap shrink-0"
+              >
+                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                {hasPlan ? t(lang, 'editTodayPlan') : t(lang, 'setTodayPlan')}
+              </button>
+            </div>
+
+            {!hasPlan ? (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 px-4 py-3.5 dark:border-slate-700">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  {t(lang, 'noPlanYet')}
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenMorningPlan}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 whitespace-nowrap"
+                >
+                  {t(lang, 'setTodayPlan')}
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3.5">
+                {plan?.focusGoal && (
+                  <div className="rounded-xl bg-slate-50 px-4 py-3 dark:bg-[#0B1020]/70">
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {t(lang, 'mainFocusLabel')}
+                    </div>
+                    <div className="mt-0.5 text-sm sm:text-base font-semibold text-slate-900 dark:text-white">
+                      {plan.focusGoal}
+                    </div>
+                    {plan.routineNote && (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                        <Clock className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-teal-300" aria-hidden="true" />
+                        <span>{plan.routineNote}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!plan?.focusGoal && plan?.routineNote && (
+                  <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-4 py-2.5 text-xs text-slate-700 dark:bg-[#0B1020]/70 dark:text-slate-200">
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-teal-300" aria-hidden="true" />
+                    <span>{plan.routineNote}</span>
+                  </div>
+                )}
+
+                {plan && plan.tasks.length > 0 && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {plan.tasks.map((task) => (
+                      <div
+                        key={task.id}
+                        className={`flex min-h-[46px] items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors ${
+                          task.done
+                            ? 'border-teal-400/50 bg-teal-50/70 dark:border-teal-400/35 dark:bg-teal-950/30'
+                            : 'border-slate-200 bg-slate-50/50 dark:border-slate-800 dark:bg-[#0B1020]/60'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onToggleDailyPlanTask(todayKey, task.id)}
+                          aria-pressed={task.done}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                              task.done
+                                ? 'animate-tick-pop border-teal-500 bg-teal-500 text-slate-950'
+                                : 'border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {task.done && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                          </span>
+                          <div className="min-w-0">
+                            <div
+                              className={`truncate text-sm font-medium ${
+                                task.done
+                                  ? 'text-slate-500 line-through dark:text-slate-400'
+                                  : 'text-slate-900 dark:text-slate-100'
+                              }`}
+                            >
+                              {task.text}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {task.category}
+                              {task.timeSlot ? ` · ${task.timeSlot}` : ''}
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteDailyPlanTask(todayKey, task.id)}
+                          aria-label={`Delete task ${task.text}`}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Quick Add Task inline */}
+                <form onSubmit={handleQuickAdd} className="flex flex-wrap items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={quickTaskText}
+                    onChange={(e) => setQuickTaskText(e.target.value)}
+                    placeholder={t(lang, 'routineTaskPlaceholder')}
+                    aria-label="Quick add routine task"
+                    className="min-w-[180px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white dark:border-slate-800 dark:bg-[#0B1020] dark:text-white dark:focus:border-teal-400 dark:focus:bg-[#0E1528]"
+                  />
+                  <select
+                    aria-label="Quick task subject"
+                    value={quickTaskCategory}
+                    onChange={(e) => setQuickTaskCategory(e.target.value as DailyPlanCategory)}
+                    className="min-h-[36px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 dark:border-slate-800 dark:bg-[#0B1020] dark:text-slate-200"
+                  >
+                    <option value="Physics">Physics</option>
+                    <option value="Chemistry">Chemistry</option>
+                    <option value="Maths">Maths</option>
+                    <option value="Revision">Revision</option>
+                    <option value="General">General</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 whitespace-nowrap"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t(lang, 'addTask')}
+                  </button>
+                </form>
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
       {/* 2. Today's Habits Checklist + Progress Ring & 3. Streak & XP */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111930] lg:col-span-7">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                {t(lang, 'todayHabits')}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                  {t(lang, 'todayHabits')}
+                </h2>
+                {completedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearToday(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-300/70 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-500/35 dark:bg-rose-950/35 dark:text-rose-300 dark:hover:bg-rose-950/60"
+                  >
+                    <Eraser className="h-3 w-3" aria-hidden="true" />
+                    {t(lang, 'clearToday')}
+                  </button>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 <span className="font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-200">
                   {completedCount}/{activeHabits.length}
                 </span>{' '}
@@ -515,6 +736,46 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </div>
       </section>
+
+      {confirmClearToday && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clear-today-dialog-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[#111930]">
+            <h3
+              id="clear-today-dialog-title"
+              className="font-display text-lg font-bold text-slate-900 dark:text-white"
+            >
+              {t(lang, 'clearToday')}?
+            </h3>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+              Uncheck all habits completed on {todayKey}? Past days stay untouched.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClearToday(false)}
+                className="rounded-xl px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClearToday(todayKey);
+                  setConfirmClearToday(false);
+                }}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500"
+              >
+                {t(lang, 'clearToday')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

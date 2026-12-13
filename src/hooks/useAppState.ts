@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
   AppState,
+  DailyPlan,
+  DailyPlanCategory,
+  DailyPlanTask,
   Habit,
   MockTest,
   QuickNote,
@@ -18,7 +21,7 @@ import {
   loadAppState,
   saveAppState,
 } from '../lib/storage';
-import { getISTParts } from '../lib/dateUtils';
+import { getISTParts, isFutureDateKey } from '../lib/dateUtils';
 import { canUseStreakFreezeThisWeek } from '../lib/gamification';
 
 function fireCelebrationConfetti() {
@@ -96,6 +99,11 @@ export function useAppState() {
   }, []);
 
   const toggleHabitOnDate = useCallback((habitId: string, dateKey: string) => {
+    const todayKey = getISTParts().dateKey;
+    if (isFutureDateKey(dateKey, todayKey)) {
+      return; // Tomorrow and future dates are locked
+    }
+
     setState((prev) => {
       const existing = prev.dayLogs[dateKey] ?? { date: dateKey, completedHabitIds: [] };
       const has = existing.completedHabitIds.includes(habitId);
@@ -106,7 +114,6 @@ export function useAppState() {
       const activeHabits = prev.habits.filter((h) => !h.archived);
       const activeSet = new Set(activeHabits.map((h) => h.id));
       const doneActive = nextIds.filter((id) => activeSet.has(id)).length;
-      const todayKey = getISTParts().dateKey;
 
       let lastCelebratedDate = prev.lastCelebratedDate;
       if (
@@ -136,6 +143,10 @@ export function useAppState() {
 
   const updateWellness = useCallback(
     (dateKey: string, patch: { mood?: 1 | 2 | 3 | 4 | 5; sleepHours?: number }) => {
+      const todayKey = getISTParts().dateKey;
+      if (isFutureDateKey(dateKey, todayKey)) {
+        return; // Tomorrow and future dates are locked
+      }
       setState((prev) => {
         const existing = prev.dayLogs[dateKey] ?? { date: dateKey, completedHabitIds: [] };
         return {
@@ -149,6 +160,176 @@ export function useAppState() {
     },
     []
   );
+
+  const clearDayLogsForDate = useCallback((dateKey: string) => {
+    setState((prev) => {
+      const nextLogs = { ...prev.dayLogs };
+      const existingPlan = prev.dayLogs[dateKey]?.dailyPlan;
+      if (existingPlan) {
+        // Keep today's saved morning plan intact when clearing habit checkmarks
+        nextLogs[dateKey] = {
+          date: dateKey,
+          completedHabitIds: [],
+          dailyPlan: existingPlan,
+        };
+      } else {
+        delete nextLogs[dateKey];
+      }
+      return {
+        ...prev,
+        lastCelebratedDate: prev.lastCelebratedDate === dateKey ? undefined : prev.lastCelebratedDate,
+        dayLogs: nextLogs,
+      };
+    });
+  }, []);
+
+  const saveDailyPlan = useCallback(
+    (
+      dateKey: string,
+      payload: { focusGoal: string; routineNote?: string; tasks: DailyPlanTask[] }
+    ) => {
+      setState((prev) => {
+        const existing = prev.dayLogs[dateKey] ?? { date: dateKey, completedHabitIds: [] };
+        const nextPlan: DailyPlan = {
+          focusGoal: payload.focusGoal.trim(),
+          routineNote: payload.routineNote?.trim() || undefined,
+          tasks: payload.tasks,
+          updatedAt: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          lastDailyPlanPromptDate: dateKey,
+          dayLogs: {
+            ...prev.dayLogs,
+            [dateKey]: {
+              ...existing,
+              dailyPlan: nextPlan,
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const dismissDailyPlanPrompt = useCallback((dateKey: string) => {
+    setState((prev) => ({
+      ...prev,
+      lastDailyPlanPromptDate: dateKey,
+    }));
+  }, []);
+
+  const toggleDailyPlanTask = useCallback((dateKey: string, taskId: string) => {
+    setState((prev) => {
+      const existing = prev.dayLogs[dateKey];
+      if (!existing?.dailyPlan) return prev;
+      return {
+        ...prev,
+        dayLogs: {
+          ...prev.dayLogs,
+          [dateKey]: {
+            ...existing,
+            dailyPlan: {
+              ...existing.dailyPlan,
+              updatedAt: new Date().toISOString(),
+              tasks: existing.dailyPlan.tasks.map((task) =>
+                task.id === taskId ? { ...task, done: !task.done } : task
+              ),
+            },
+          },
+        },
+      };
+    });
+  }, []);
+
+  const addDailyPlanTask = useCallback(
+    (
+      dateKey: string,
+      task: { text: string; category: DailyPlanCategory; timeSlot?: string }
+    ) => {
+      const clean = task.text.trim();
+      if (!clean) return;
+      setState((prev) => {
+        const existing = prev.dayLogs[dateKey] ?? { date: dateKey, completedHabitIds: [] };
+        const existingPlan: DailyPlan = existing.dailyPlan ?? {
+          focusGoal: '',
+          tasks: [],
+          updatedAt: new Date().toISOString(),
+        };
+        const newTask: DailyPlanTask = {
+          id: `dp-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          text: clean,
+          category: task.category,
+          timeSlot: task.timeSlot,
+          done: false,
+        };
+        return {
+          ...prev,
+          lastDailyPlanPromptDate: dateKey,
+          dayLogs: {
+            ...prev.dayLogs,
+            [dateKey]: {
+              ...existing,
+              dailyPlan: {
+                ...existingPlan,
+                updatedAt: new Date().toISOString(),
+                tasks: [...existingPlan.tasks, newTask],
+              },
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const deleteDailyPlanTask = useCallback((dateKey: string, taskId: string) => {
+    setState((prev) => {
+      const existing = prev.dayLogs[dateKey];
+      if (!existing?.dailyPlan) return prev;
+      return {
+        ...prev,
+        dayLogs: {
+          ...prev.dayLogs,
+          [dateKey]: {
+            ...existing,
+            dailyPlan: {
+              ...existing.dailyPlan,
+              updatedAt: new Date().toISOString(),
+              tasks: existing.dailyPlan.tasks.filter((task) => task.id !== taskId),
+            },
+          },
+        },
+      };
+    });
+  }, []);
+
+  const clearDayLogsForMonth = useCallback((year: number, month: number) => {
+    const prefix = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-`;
+    setState((prev) => {
+      const nextLogs: typeof prev.dayLogs = {};
+      for (const [key, val] of Object.entries(prev.dayLogs)) {
+        if (!key.startsWith(prefix)) {
+          nextLogs[key] = val;
+        }
+      }
+      return {
+        ...prev,
+        lastCelebratedDate: prev.lastCelebratedDate?.startsWith(prefix)
+          ? undefined
+          : prev.lastCelebratedDate,
+        dayLogs: nextLogs,
+      };
+    });
+  }, []);
+
+  const clearAllDayLogs = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      lastCelebratedDate: undefined,
+      dayLogs: {},
+    }));
+  }, []);
 
   const applyStreakFreeze = useCallback((dateKey: string): boolean => {
     let applied = false;
@@ -436,6 +617,14 @@ export function useAppState() {
     updateProfile,
     toggleHabitOnDate,
     updateWellness,
+    clearDayLogsForDate,
+    clearDayLogsForMonth,
+    clearAllDayLogs,
+    saveDailyPlan,
+    dismissDailyPlanPrompt,
+    toggleDailyPlanTask,
+    addDailyPlanTask,
+    deleteDailyPlanTask,
     applyStreakFreeze,
     addHabit,
     updateHabit,

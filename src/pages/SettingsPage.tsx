@@ -128,7 +128,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             {t(lang, 'settingsSubtitle')}
           </p>
         </div>
-        <PWAInstallButton label={t(lang, 'installApp')} />
+        <PWAInstallButton label={t(lang, 'offlineOneClick')} />
       </div>
 
       {feedback && (

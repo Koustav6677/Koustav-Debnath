@@ -254,6 +254,7 @@ export function loadAppState(): AppState {
       weakTopics: Array.isArray(parsed.weakTopics) ? parsed.weakTopics : [],
       quickNotes: Array.isArray(parsed.quickNotes) ? parsed.quickNotes : [],
       lastCelebratedDate: parsed.lastCelebratedDate,
+      lastDailyPlanPromptDate: parsed.lastDailyPlanPromptDate,
     };
   } catch {
     return createSeedState(false);
@@ -292,6 +293,7 @@ export function validateImportedBackup(jsonText: string): { ok: true; state: App
       weakTopics: Array.isArray(parsed.weakTopics) ? parsed.weakTopics : [],
       quickNotes: Array.isArray(parsed.quickNotes) ? parsed.quickNotes : [],
       lastCelebratedDate: parsed.lastCelebratedDate,
+      lastDailyPlanPromptDate: parsed.lastDailyPlanPromptDate,
     };
     return { ok: true, state: merged };
   } catch {

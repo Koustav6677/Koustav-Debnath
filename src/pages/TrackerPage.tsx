@@ -3,7 +3,9 @@ import {
   Archive,
   Check,
   Edit2,
+  Eraser,
   GripVertical,
+  Lock,
   Plus,
   Trash2,
   Flame,
@@ -32,6 +34,7 @@ import {
   getDaysInMonth,
   getISTParts,
   getWeekGroupsForMonth,
+  isFutureDateKey,
 } from '../lib/dateUtils';
 import { computeStreaks } from '../lib/gamification';
 import { HABIT_COLORS, HABIT_EMOJIS } from '../data/defaults';
@@ -142,29 +145,48 @@ const MemoHabitRow = memo<HabitRowProps>(
         {days.map((day) => {
           const dk = formatDateKey(year, month, day);
           const isToday = dk === todayKey;
-          const isFuture = dk > todayKey;
-          const done = Boolean(dayLogs[dk]?.completedHabitIds.includes(habit.id));
+          const isFuture = isFutureDateKey(dk, todayKey);
+          const done = !isFuture && Boolean(dayLogs[dk]?.completedHabitIds.includes(habit.id));
 
           return (
             <td
               key={day}
               className={`p-1 text-center ${
                 isToday ? 'bg-indigo-50/70 dark:bg-indigo-500/15' : ''
-              } ${isFuture ? 'opacity-55' : ''}`}
+              } ${isFuture ? 'bg-slate-100/40 dark:bg-[#070B16]/60' : ''}`}
             >
               <button
                 type="button"
-                onClick={() => onToggle(habit.id, dk)}
-                aria-label={`${habit.name} on ${dk}: ${done ? 'completed' : 'not completed'}`}
-                aria-pressed={done}
+                disabled={isFuture}
+                aria-disabled={isFuture}
+                onClick={() => {
+                  if (!isFuture) onToggle(habit.id, dk);
+                }}
+                title={
+                  isFuture
+                    ? `Locked (${dk}) — tomorrow and future dates unlock automatically on that day (IST)`
+                    : `${habit.name} on ${dk}`
+                }
+                aria-label={
+                  isFuture
+                    ? `${habit.name} on ${dk}: locked future date`
+                    : `${habit.name} on ${dk}: ${done ? 'completed' : 'not completed'}`
+                }
+                aria-pressed={isFuture ? undefined : done}
                 className={`mx-auto flex h-7 w-7 items-center justify-center rounded-lg border transition-all ${
-                  done
+                  isFuture
+                    ? 'cursor-not-allowed border-slate-200/70 bg-slate-100/80 text-slate-400 dark:border-slate-800/70 dark:bg-[#080C18] dark:text-slate-600'
+                    : done
                     ? 'animate-tick-pop border-transparent text-slate-950 shadow-xs'
                     : 'border-slate-200 bg-slate-50/60 hover:border-indigo-400 dark:border-slate-700/80 dark:bg-[#0B1020]'
                 }`}
-                style={done ? { backgroundColor: habit.color } : undefined}
+                style={!isFuture && done ? { backgroundColor: habit.color } : undefined}
               >
-                {done && <Check className="h-3.5 w-3.5 stroke-[3] text-white" />}
+                {isFuture ? (
+                  <Lock className="h-3 w-3 opacity-65" aria-hidden="true" />
+                ) : (
+                  done && <Check className="h-3.5 w-3.5 stroke-[3] text-white" />
+                )}
               </button>
             </td>
           );
@@ -181,6 +203,9 @@ interface TrackerPageProps {
   nowMs: number;
   onToggleHabit: (habitId: string, dateKey: string) => void;
   onUpdateWellness: (dateKey: string, patch: { mood?: 1 | 2 | 3 | 4 | 5; sleepHours?: number }) => void;
+  onClearToday: (dateKey: string) => void;
+  onClearMonth: (year: number, month: number) => void;
+  onClearAllLogs: () => void;
   onAddHabit: (habit: Omit<Habit, 'id' | 'order'>) => void;
   onUpdateHabit: (id: string, patch: Partial<Habit>) => void;
   onDeleteHabit: (id: string) => void;
@@ -192,6 +217,9 @@ export const TrackerPage: React.FC<TrackerPageProps> = ({
   nowMs,
   onToggleHabit,
   onUpdateWellness,
+  onClearToday,
+  onClearMonth,
+  onClearAllLogs,
   onAddHabit,
   onUpdateHabit,
   onDeleteHabit,
@@ -205,6 +233,7 @@ export const TrackerPage: React.FC<TrackerPageProps> = ({
   const [selectedMonth, setSelectedMonth] = useState(ist.month);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [clearModalOpen, setClearModalOpen] = useState(false);
 
   // Add / Edit Habit Modal state
   const [habitModalOpen, setHabitModalOpen] = useState(false);
@@ -339,7 +368,11 @@ export const TrackerPage: React.FC<TrackerPageProps> = ({
             {t(lang, 'monthlyTrackerTitle')}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {MONTH_FULL_NAMES[selectedMonth - 1]} {selectedYear} · {daysInMonth} days · Drag habits to reorder
+            {MONTH_FULL_NAMES[selectedMonth - 1]} {selectedYear} · {daysInMonth} days · Drag habits to reorder ·{' '}
+            <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              {t(lang, 'lockedFutureDate')}
+            </span>
           </p>
         </div>
 
@@ -356,6 +389,15 @@ export const TrackerPage: React.FC<TrackerPageProps> = ({
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            onClick={() => setClearModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-500/35 dark:bg-rose-950/35 dark:text-rose-300 dark:hover:bg-rose-950/60 whitespace-nowrap"
+          >
+            <Eraser className="h-4 w-4" aria-hidden="true" />
+            {t(lang, 'clearAll')}
+          </button>
 
           <button
             type="button"
@@ -490,18 +532,25 @@ export const TrackerPage: React.FC<TrackerPageProps> = ({
                   {daysArray.map((day) => {
                     const dk = formatDateKey(selectedYear, selectedMonth, day);
                     const isToday = dk === todayKey;
+                    const isFuture = isFutureDateKey(dk, todayKey);
                     const dow = SHORT_WEEKDAYS[getDayOfWeekForDateKey(dk)];
                     return (
                       <th
                         key={day}
+                        title={isFuture ? `${dk} (Locked)` : isToday ? `${dk} (Today)` : dk}
                         className={`min-w-[36px] px-1 py-1.5 text-center font-mono text-[11px] tabular-nums ${
                           isToday
                             ? 'bg-indigo-600 text-white dark:bg-teal-400 dark:text-slate-950 font-bold'
+                            : isFuture
+                            ? 'text-slate-400 dark:text-slate-600 font-medium'
                             : 'text-slate-600 dark:text-slate-400 font-medium'
                         }`}
                       >
                         <div>{day}</div>
-                        <div className="text-[9px] opacity-75">{dow}</div>
+                        <div className="flex items-center justify-center gap-0.5 text-[9px] opacity-75">
+                          <span>{dow}</span>
+                          {isFuture && <Lock className="h-2.5 w-2.5" aria-hidden="true" />}
+                        </div>
                       </th>
                     );
                   })}
@@ -538,19 +587,32 @@ export const TrackerPage: React.FC<TrackerPageProps> = ({
                   </td>
                   {daysArray.map((day) => {
                     const dk = formatDateKey(selectedYear, selectedMonth, day);
-                    const mood = state.dayLogs[dk]?.mood ?? 0;
+                    const isFuture = isFutureDateKey(dk, todayKey);
+                    const mood = isFuture ? 0 : state.dayLogs[dk]?.mood ?? 0;
                     const nextMood = ((mood % 5) + 1) as 1 | 2 | 3 | 4 | 5;
                     const display = MOOD_EMOJIS.find((m) => m.val === mood)?.emoji ?? '·';
                     return (
                       <td key={day} className="p-1 text-center">
                         <button
                           type="button"
-                          onClick={() => onUpdateWellness(dk, { mood: nextMood })}
-                          aria-label={`Set mood on ${dk}, currently ${mood || 'unset'}`}
-                          title="Tap to cycle mood (1–5)"
-                          className="mx-auto flex h-7 w-7 items-center justify-center rounded-lg text-sm hover:bg-slate-200/70 dark:hover:bg-slate-800"
+                          disabled={isFuture}
+                          aria-disabled={isFuture}
+                          onClick={() => {
+                            if (!isFuture) onUpdateWellness(dk, { mood: nextMood });
+                          }}
+                          aria-label={
+                            isFuture
+                              ? `Mood on ${dk}: locked future date`
+                              : `Set mood on ${dk}, currently ${mood || 'unset'}`
+                          }
+                          title={isFuture ? 'Locked future date' : 'Tap to cycle mood (1–5)'}
+                          className={`mx-auto flex h-7 w-7 items-center justify-center rounded-lg text-sm ${
+                            isFuture
+                              ? 'cursor-not-allowed text-slate-400 opacity-40 dark:text-slate-600'
+                              : 'hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                          }`}
                         >
-                          {display}
+                          {isFuture ? <Lock className="h-3 w-3" aria-hidden="true" /> : display}
                         </button>
                       </td>
                     );
@@ -564,7 +626,8 @@ export const TrackerPage: React.FC<TrackerPageProps> = ({
                   </td>
                   {daysArray.map((day) => {
                     const dk = formatDateKey(selectedYear, selectedMonth, day);
-                    const sleep = state.dayLogs[dk]?.sleepHours;
+                    const isFuture = isFutureDateKey(dk, todayKey);
+                    const sleep = isFuture ? undefined : state.dayLogs[dk]?.sleepHours;
                     return (
                       <td key={day} className="p-0.5 text-center">
                         <input
@@ -572,14 +635,23 @@ export const TrackerPage: React.FC<TrackerPageProps> = ({
                           min={0}
                           max={16}
                           step={0.5}
-                          aria-label={`Sleep hours on ${dk}`}
+                          disabled={isFuture}
+                          aria-label={
+                            isFuture ? `Sleep hours on ${dk} (locked)` : `Sleep hours on ${dk}`
+                          }
+                          title={isFuture ? 'Locked future date' : `Sleep hours on ${dk}`}
                           value={sleep ?? ''}
-                          placeholder="-"
+                          placeholder={isFuture ? '·' : '-'}
                           onChange={(e) => {
+                            if (isFuture) return;
                             const val = e.target.value === '' ? undefined : Number(e.target.value);
                             onUpdateWellness(dk, { sleepHours: val });
                           }}
-                          className="w-9 px-0 rounded border border-transparent bg-transparent py-1 text-center font-mono text-[11px] tabular-nums text-slate-700 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none hover:border-slate-300 focus:border-indigo-500 focus:bg-white dark:text-slate-300 dark:hover:border-slate-700 dark:focus:bg-[#0B1020]"
+                          className={`w-9 px-0 rounded border border-transparent bg-transparent py-1 text-center font-mono text-[11px] tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                            isFuture
+                              ? 'cursor-not-allowed text-slate-400 opacity-40 dark:text-slate-600'
+                              : 'text-slate-700 hover:border-slate-300 focus:border-indigo-500 focus:bg-white dark:text-slate-300 dark:hover:border-slate-700 dark:focus:bg-[#0B1020]'
+                          }`}
                         />
                       </td>
                     );
@@ -885,6 +957,97 @@ export const TrackerPage: React.FC<TrackerPageProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Clear All Options Modal */}
+      {clearModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clear-tracker-modal-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[#111930]">
+            <h3
+              id="clear-tracker-modal-title"
+              className="font-display text-lg font-bold text-slate-900 dark:text-white"
+            >
+              {t(lang, 'clearAll')}
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Choose how much habit check history to clear. Your habit list, syllabus, and mock scores remain intact.
+            </p>
+
+            <div className="mt-4 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onClearToday(todayKey);
+                  setClearModalOpen(false);
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left transition-colors hover:border-amber-400 hover:bg-amber-50/50 dark:border-slate-800 dark:bg-[#0B1020] dark:hover:border-amber-500/50"
+              >
+                <div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                    {t(lang, 'clearToday')} ({todayKey})
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Uncheck all habits checked for today only
+                  </div>
+                </div>
+                <Eraser className="h-4 w-4 text-amber-500 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClearMonth(selectedYear, selectedMonth);
+                  setClearModalOpen(false);
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left transition-colors hover:border-rose-400 hover:bg-rose-50/50 dark:border-slate-800 dark:bg-[#0B1020] dark:hover:border-rose-500/50"
+              >
+                <div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                    {t(lang, 'clearMonth')} ({MONTH_FULL_NAMES[selectedMonth - 1]} {selectedYear})
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Clear all checkmarks, mood &amp; sleep logged this month
+                  </div>
+                </div>
+                <Eraser className="h-4 w-4 text-rose-500 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClearAllLogs();
+                  setClearModalOpen(false);
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-rose-300 bg-rose-50/70 px-4 py-3 text-left transition-colors hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-950/35 dark:hover:bg-rose-950/60"
+              >
+                <div>
+                  <div className="text-sm font-semibold text-rose-700 dark:text-rose-300">
+                    {t(lang, 'clearAllLogs')}
+                  </div>
+                  <div className="text-xs text-rose-600/80 dark:text-rose-300/75">
+                    Clear every habit checkmark across all months
+                  </div>
+                </div>
+                <Trash2 className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              </button>
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setClearModalOpen(false)}
+                className="rounded-xl px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

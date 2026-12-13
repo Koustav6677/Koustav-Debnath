@@ -53,12 +53,30 @@ export interface Habit {
   category?: 'study' | 'revision' | 'wellness' | 'discipline';
 }
 
+export type DailyPlanCategory = Subject | 'Revision' | 'General';
+
+export interface DailyPlanTask {
+  id: string;
+  text: string;
+  category: DailyPlanCategory;
+  done: boolean;
+  timeSlot?: string; // e.g. 'Morning', 'Afternoon', 'Evening'
+}
+
+export interface DailyPlan {
+  focusGoal: string;
+  routineNote?: string;
+  tasks: DailyPlanTask[];
+  updatedAt: string;
+}
+
 export interface DayLog {
   date: string; // YYYY-MM-DD in Asia/Kolkata
   completedHabitIds: string[];
   mood?: 1 | 2 | 3 | 4 | 5; // 1 = rough, 5 = awesome
   sleepHours?: number;
   streakFreezeUsed?: boolean;
+  dailyPlan?: DailyPlan;
 }
 
 export interface StudySession {
@@ -138,6 +156,7 @@ export interface AppState {
   weakTopics: WeakTopic[];
   quickNotes: QuickNote[];
   lastCelebratedDate?: string;
+  lastDailyPlanPromptDate?: string;
 }
 
 export interface BadgeInfo {
